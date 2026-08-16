@@ -1,0 +1,15 @@
+
+admin :
+{
+    "user_name": "nha",
+    "user_password":"sfsdfsdf23432",
+    "user_email":"pppp@gmail.com"
+}
+
+
+{
+    "user_full_name": "admin",
+    "user_name":"@admin123",
+    "role": "Admin",
+    "user_password" : "@admin1234"
+}

@@ -20,11 +20,11 @@ function SideBar() {
   // Unified navigation configuration matrix
   const navItems = [
     { name: "Dashboard", target: "index", path: "/dashboard/index" },
-    { name: "Product", target: "product", path: "/dashboard/product" },
     { name: "Category", target: "category", path: "/dashboard/category" },
+    { name: "Product", target: "product", path: "/dashboard/product" },
+    { name: "Supplier", target: "supplier", path: "/dashboard/supplier" },
     { name: "Inventory", target: "inventory", path: "/dashboard/inventory" },
     { name: "Sales Reports", target: "sale", path: "/dashboard/sale" },
-    { name: "Supplier", target: "supplier", path: "/dashboard/supplier" },
     { name: "User", target: "user", path: "/dashboard/user" },
   ];
 

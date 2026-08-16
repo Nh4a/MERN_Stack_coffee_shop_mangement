@@ -6,10 +6,8 @@ export const useProductStore = create((set, get) => ({
   isLoading: false,
   error: null,
 
-  // Set local state manually if needed
   setProduct: (productsList) => set({ products: productsList }),
 
-  // READ: Matches get_all controller response object: { message, data }
   fetchProduct: async () => {
     set({ isLoading: true, error: null });
     try {
@@ -25,7 +23,6 @@ export const useProductStore = create((set, get) => ({
     }
   },
 
-  // CREATE: Sends FormData containing fields, stringified variants, and binary image files
   addProduct: async (formData) => {
     set({ isLoading: true, error: null });
     try {
@@ -45,7 +42,6 @@ export const useProductStore = create((set, get) => ({
     }
   },
 
-  // UPDATE: Sends targeted updates via multi-part form requests
   updateProduct: async (id, formData) => {
     set({ isLoading: true, error: null });
     try {
@@ -67,7 +63,6 @@ export const useProductStore = create((set, get) => ({
     }
   },
 
-  // DELETE: Standard parameter tracking removing local instance directly upon deletion confirmation
   deleteProduct: async (id) => {
     set({ isLoading: true, error: null });
     try {

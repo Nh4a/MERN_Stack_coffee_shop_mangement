@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Coffee Shop Management - Dashboard</title>
+    <style>
+        :root {
+            --primary-color: #6F4E37; /* Coffee Brown */
+            --primary-light: #A57C5F;
+            --bg-dark: #1e1e1e;
+            --bg-light: #2d2d2d;
+            --text-light: #f5f5f5;
+            --text-muted: #b3b3b3;
+            --accent-green: #2ecc71; /* Profit / Stable stock */
+            --accent-blue: #3498db;  /* Bakong / Digital sales */
+            --accent-orange: #e67e22; /* Low stock warning */
+            --accent-red: #e74c3c;    /* Expense / Danger */
+            --border-color: #3d3d3d;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        }
+
+        body {
+            background-color: var(--bg-dark);
+            color: var(--text-light);
+            display: flex;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        /* SIDE NAVIGATION BAR */
+        .sidebar {
+            width: 260px;
+            background-color: var(--bg-light);
+            border-right: 1px solid var(--border-color);
+            display: flex;
+            flex-direction: column;
+            padding: 20px;
+        }
+
+        .brand {
+            font-size: 1.3rem;
+            font-weight: 700;
+            color: var(--primary-light);
+            margin-bottom: 30px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .nav-links {
+            list-style: none;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .nav-item a {
+            display: block;
+            color: var(--text-muted);
+            text-decoration: none;
+            padding: 12px 15px;
+            border-radius: 8px;
+            font-weight: 600;
+            transition: all 0.2s ease;
+        }
+
+        .nav-item.active a, .nav-item a:hover {
+            background-color: var(--primary-color);
+            color: var(--text-light);
+        }
+
+        /* MAIN CONTENT AREA */
+        .main-content {
+            flex: 1;
+            padding: 30px;
+            overflow-y: auto;
+        }
+
+        .header-panel {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 30px;
+        }
+
+        .user-profile {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            background: var(--bg-light);
+            padding: 8px 15px;
+            border-radius: 20px;
+            border: 1px solid var(--border-color);
+        }
+
+        .role-badge {
+            font-size: 0.75rem;
+            background: var(--primary-light);
+            padding: 2px 8px;
+            border-radius: 10px;
+            font-weight: bold;
+        }
+
+        /* METRICS TOP CARDS GRID */
+        .metrics-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 20px;
+            margin-bottom: 30px;
+        }
+
+        .metric-card {
+            background-color: var(--bg-light);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 20px;
+            position: relative;
+        }
+
+        .metric-title {
+            font-size: 0.85rem;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin-bottom: 5px;
+        }
+
+        .metric-value {
+            font-size: 1.8rem;
+            font-weight: 700;
+        }
+
+        .metric-trend {
+            font-size: 0.8rem;
+            margin-top: 5px;
+            display: flex;
+            align-items: center;
+            gap: 4px;
+        }
+
+        .trend-up { color: var(--accent-green); }
+        .trend-down { color: var(--accent-red); }
+
+        /* DATA SECTIONS DIVISION */
+        .dashboard-body-grid {
+            display: grid;
+            grid-template-columns: 2fr 1fr;
+            gap: 20px;
+        }
+
+        .panel-box {
+            background-color: var(--bg-light);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 20px;
+        }
+
+        .panel-title {
+            font-size: 1.1rem;
+            font-weight: 600;
+            margin-bottom: 15px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        /* CUSTOM INVENTORY / SALES DATA TABLES */
+        .data-table {
+            width: 100%;
+            border-collapse: collapse;
+            text-align: left;
+        }
+
+        .data-table th {
+            color: var(--text-muted);
+            font-size: 0.85rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            padding: 12px 8px;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        .data-table td {
+            padding: 12px 8px;
+            border-bottom: 1px solid rgba(255,255,255,0.05);
+            font-size: 0.95rem;
+        }
+
+        .status-pill {
+            display: inline-block;
+            padding: 3px 8px;
+            border-radius: 6px;
+            font-size: 0.8rem;
+            font-weight: 600;
+        }
+
+        .status-low { background-color: rgba(230, 126, 34, 0.15); color: var(--accent-orange); }
+        .status-ok { background-color: rgba(46, 204, 113, 0.15); color: var(--accent-green); }
+
+        /* RECENT LOG FEED */
+        .log-feed {
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+
+        .log-item {
+            display: flex;
+            gap: 12px;
+            font-size: 0.9rem;
+            padding-bottom: 12px;
+            border-bottom: 1px solid rgba(255,255,255,0.05);
+        }
+
+        .log-icon {
+            width: 32px;
+            height: 32px;
+            border-radius: 50%;
+            background: var(--bg-dark);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+    </style>
+</head>
+<body>
+
+    <nav class="sidebar">
+        <div class="brand">☕ Café Admin</div>
+        <ul class="nav-links">
+            <li class="nav-item active"><a href="#">📊 Dashboard</a></li>
+            <li class="nav-item"><a href="#">🛒 POS Screen</a></li>
+            <li class="nav-item"><a href="#">📦 Inventory Items</a></li>
+            <li class="nav-item"><a href="#">💸 Expense Tracker</a></li>
+            <li class="nav-item"><a href="#">👥 Team Management</a></li>
+        </ul>
+    </nav>
+
+    <main class="main-content">
+        <header class="header-panel">
+            <div>
+                <h1>Operational Overview</h1>
+                <p style="color: var(--text-muted);">Real-time snapshot metrics</p>
+            </div>
+            <div class="user-profile">
+                <span>Khun Sokhen</span>
+                <span class="role-badge">Manager</span>
+            </div>
+        </header>
+
+        <section class="metrics-grid">
+            <div class="metric-card">
+                <div class="metric-title">Gross Revenue</div>
+                <div class="metric-value">$56.50</div>
+                <div class="metric-trend trend-up">▲ 12.4% vs yesterday</div>
+            </div>
+            <div class="metric-card">
+                <div class="metric-title">Total Operational Expenses</div>
+                <div class="metric-value" style="color: var(--accent-red);">$1,326.00</div>
+                <div class="metric-title" style="font-size: 0.7rem; margin-top: 5px;">Includes structural restocks</div>
+            </div>
+            <div class="metric-card">
+                <div class="metric-title">Total Orders Fulfilled</div>
+                <div class="metric-value">10</div>
+                <div class="metric-trend trend-up">▲ 2 orders this hour</div>
+            </div>
+            <div class="metric-card">
+                <div class="metric-title">Bakong / KHQR Sales</div>
+                <div class="metric-value" style="color: var(--accent-blue);">$15.00</div>
+                <div class="metric-title" style="font-size: 0.7rem; margin-top: 5px;">2 Digital transactions logged</div>
+            </div>
+        </section>
+
+        <div class="dashboard-body-grid">
+            
+            <div class="panel-box">
+                <div class="panel-title">
+                    <span>⚠️ Low Stock & Batch Alerts</span>
+                    <small style="color: var(--primary-light); cursor:pointer;">Manage Inventory →</small>
+                </div>
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>Item Name</th>
+                            <th>Current Batch Stock</th>
+                            <th>Reorder Trigger</th>
+                            <th>Log Status</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>Fresh Milk</td>
+                            <td>30 Liters (2 Batches)</td>
+                            <td>5 Liters</td>
+                            <td><span class="status-pill status-ok">Healthy</span></td>
+                        </tr>
+                        <tr>
+                            <td>Croissant Dough</td>
+                            <td>0 Units</td>
+                            <td>10 Units</td>
+                            <td><span class="status-pill status-low">Out of Stock (Deactivated)</span></td>
+                        </tr>
+                        <tr>
+                            <td>Matcha Powder</td>
+                            <td>1.5 kg</td>
+                            <td>2.0 kg</td>
+                            <td><span class="status-pill status-low">Below Level</span></td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="panel-box">
+                <div class="panel-title">Recent Actions</div>
+                <div class="log-feed">
+                    <div class="log-item">
+                        <div class="log-icon">💵</div>
+                        <div>
+                            <strong>Order #10 Sold</strong>
+                            <p style="color: var(--text-muted); font-size: 0.8rem;">Processed by Yin Panha • Cash</p>
+                        </div>
+                    </div>
+                    <div class="log-item">
+                        <div class="log-icon">🟥</div>
+                        <div>
+                            <strong>Bakong Settlement Received</strong>
+                            <p style="color: var(--text-muted); font-size: 0.8rem;">Order #09 via KHQR Mobile payment</p>
+                        </div>
+                    </div>
+                    <div class="log-item">
+                        <div class="log-icon">🔧</div>
+                        <div>
+                            <strong>Expense Log Approved</strong>
+                            <p style="color: var(--text-muted); font-size: 0.8rem;">Coffee Machine repair verified by Manager</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </main>
+
+</body>
+</html>

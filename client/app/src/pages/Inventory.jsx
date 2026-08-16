@@ -1,326 +1,614 @@
-import React, { useState } from "react";
-
+import React, { useState, useMemo, useEffect } from "react";
 import { useInventoryStore } from "../stores/useInventoryStore";
+import { useSupplierStore } from "../stores/userSupplierStore";
+
+const UNITS = ["liter", "kg", "bottle", "pack", "box", "can"];
+const CATEGORIES = ["Raw Ingredients", "Dairy & Perishables", "Packaging"];
 
 const formatDateShort = (dateString) => {
-  if (!dateString)
+  if (!dateString) {
     return (
       <span className="text-slate-400 font-normal italic">Non-perishable</span>
     );
-
-  return new Date(dateString).toLocaleDateString("en-US", {
+  }
+  const date = new Date(dateString);
+  if (isNaN(date.getTime())) {
+    return <span className="text-slate-400 italic">Invalid Date</span>;
+  }
+  return date.toLocaleDateString("en-US", {
     month: "short",
-
     day: "numeric",
-
     year: "numeric",
   });
 };
 
-function Inventory() {
-  // Make sure your Zustand store exposes an updateBatch action if you want to persist changes
+export default function Inventory() {
+  const {
+    inventories = [],
+    fetchInventories,
+    createInventory,
+    addBatchToItem,
+    consumeInventory,
+    updateBatch,
+  } = useInventoryStore();
 
-  const { inventory, addItem, addBatchToItem, deductFromBatch, updateBatch } =
-    useInventoryStore();
+  const { suppliers = [], fetchSuppliers } = useSupplierStore();
 
   const [filterCategory, setFilterCategory] = useState("all");
-
-  // Modal tracking states
-
   const [isNewItemModalOpen, setIsNewItemModalOpen] = useState(false);
-
   const [activeBatchModalItemId, setActiveBatchModalItemId] = useState(null);
+  const [editingBatchContext, setEditingBatchContext] = useState(null);
 
-  // State for Editing an existing batch
+  // Modal state for inventory item consumption
+  const [consumeModal, setConsumeModal] = useState({
+    isOpen: false,
+    inventory_id: null,
+    qty: "",
+  });
 
-  const [editingBatchContext, setEditingBatchContext] = useState(null); // stores { itemId, batch }
-
-  // Form states
+  // State to store full response data from server on success
+  const [consumeResponseData, setConsumeResponseData] = useState(null);
 
   const [newItemForm, setNewItemForm] = useState({
-    sku: "",
-
     item_name: "",
-
-    category: "",
-
-    unit: "pcs",
-
-    min_stock_alert: 5,
+    category: CATEGORIES[0],
+    unit: UNITS[0],
+    reorder_level: 10,
   });
 
   const [batchForm, setBatchForm] = useState({
-    batch_number: "",
-
-    quantity: "",
-
-    cost_per_unit: "",
-
-    expiry_date: "",
+    supplier_id: "",
+    qty: "",
+    costPerUnit: "",
+    expireAt: "",
   });
 
-  // Separate form state for editing
-
   const [editBatchForm, setEditBatchForm] = useState({
-    quantity: "",
-
-    cost_per_unit: "",
-
-    expiry_date: "",
-
+    qty: "",
+    costPerUnit: "",
+    expireAt: "",
     status: "Active",
   });
 
-  const categories = [
-    "all",
-    ...new Set(inventory.map((item) => item.category)),
-  ];
+  // Fetch data on mount
+  useEffect(() => {
+    fetchInventories();
+    fetchSuppliers();
+  }, [fetchInventories, fetchSuppliers]);
 
-  const filteredInventory = inventory.filter(
-    (item) => filterCategory === "all" || item.category === filterCategory,
-  );
+  // Ensure default categories and custom backend categories are merged
+  const filterCategories = useMemo(() => {
+    const existingCategories = inventories
+      .map((item) => item.category)
+      .filter(Boolean);
+    return ["all", ...new Set([...CATEGORIES, ...existingCategories])];
+  }, [inventories]);
 
-  const handleCreateItem = (e) => {
+  const filteredInventory = useMemo(() => {
+    return inventories.filter(
+      (item) => filterCategory === "all" || item.category === filterCategory,
+    );
+  }, [inventories, filterCategory]);
+
+  const selectedItemForBatch = useMemo(() => {
+    return inventories.find((item) => item._id === activeBatchModalItemId);
+  }, [inventories, activeBatchModalItemId]);
+
+  const selectedItemForConsume = useMemo(() => {
+    return inventories.find((item) => item._id === consumeModal.inventory_id);
+  }, [inventories, consumeModal.inventory_id]);
+
+  // Handlers
+  const handleCreateItem = async (e) => {
     e.preventDefault();
-
-    if (
-      !newItemForm.sku.trim() ||
-      !newItemForm.item_name.trim() ||
-      !newItemForm.category.trim()
-    ) {
+    if (!newItemForm.item_name.trim() || !newItemForm.category.trim()) {
       return alert("Please fill out all required fields.");
     }
 
     const payload = {
-      ...newItemForm,
-
-      sku: newItemForm.sku.toUpperCase().trim(),
-
-      category: newItemForm.category.toLowerCase().trim(),
-
-      min_stock_alert: Number(newItemForm.min_stock_alert),
-
-      total_quantity: 0,
-
-      batches: [],
+      item_name: newItemForm.item_name.trim(),
+      category: newItemForm.category.trim(),
+      unit: newItemForm.unit,
+      reorder_level: Number(newItemForm.reorder_level) || 0,
+      is_active: true,
     };
 
-    if (addItem) addItem(payload);
-
-    setNewItemForm({
-      sku: "",
-      item_name: "",
-      category: "",
-      unit: "pcs",
-      min_stock_alert: 5,
-    });
-
-    setIsNewItemModalOpen(false);
+    try {
+      await createInventory(payload);
+      setNewItemForm({
+        item_name: "",
+        category: CATEGORIES[0],
+        unit: UNITS[0],
+        reorder_level: 10,
+      });
+      setIsNewItemModalOpen(false);
+    } catch (err) {
+      alert("Failed to create product");
+    }
   };
 
-  const handleCreateBatch = (e) => {
+  const handleCreateBatch = async (e) => {
     e.preventDefault();
-
-    if (!batchForm.batch_number.trim() || !batchForm.quantity) {
-      return alert("Please fulfill parameters.");
+    if (!batchForm.qty || !batchForm.supplier_id) {
+      return alert("Please provide quantity and select a supplier.");
     }
 
-    const payload = {
-      batch_number: batchForm.batch_number.toUpperCase().trim(),
-
-      quantity: Number(batchForm.quantity),
-
-      cost_per_unit: Number(batchForm.cost_per_unit) || 0,
-
-      received_date: new Date().toISOString(),
-
-      expiry_date: batchForm.expiry_date
-        ? new Date(batchForm.expiry_date).toISOString()
-        : null,
-
-      status: "Active",
-    };
-
-    addBatchToItem(activeBatchModalItemId, payload);
-
-    setActiveBatchModalItemId(null);
-
-    setBatchForm({
-      batch_number: "",
-      quantity: "",
-      cost_per_unit: "",
-      expiry_date: "",
-    });
+    try {
+      await addBatchToItem(activeBatchModalItemId, {
+        supplier_id: batchForm.supplier_id,
+        qty: Number(batchForm.qty),
+        expireAt: batchForm.expireAt
+          ? new Date(batchForm.expireAt).toISOString()
+          : null,
+        costPerUnit: Number(batchForm.costPerUnit) || 0,
+      });
+      setActiveBatchModalItemId(null);
+      setBatchForm({
+        supplier_id: "",
+        qty: "",
+        costPerUnit: "",
+        expireAt: "",
+      });
+    } catch (err) {
+      alert("Failed to save batch");
+    }
   };
-
-  // Opens the edit batch modal and populates it with existing values
 
   const startEditingBatch = (itemId, batch) => {
-    setEditingBatchContext({ itemId, batchNumber: batch.batch_number });
-
+    setEditingBatchContext({ itemId, batchId: batch._id });
     setEditBatchForm({
-      quantity: batch.quantity,
-
-      cost_per_unit: batch.cost_per_unit,
-
-      expiry_date: batch.expiry_date ? batch.expiry_date.split("T")[0] : "",
-
-      status: batch.status,
+      qty: batch.qty ?? "",
+      costPerUnit: batch.costPerUnit ?? "",
+      expireAt: batch.expireAt
+        ? new Date(batch.expireAt).toISOString().split("T")[0]
+        : "",
+      status: batch.status || "Active",
     });
   };
 
-  const handleUpdateBatchSubmit = (e) => {
+  const handleUpdateBatchSubmit = async (e) => {
     e.preventDefault();
-
     if (!editingBatchContext) return;
 
     const updatedPayload = {
-      quantity: Number(editBatchForm.quantity),
-
-      cost_per_unit: Number(editBatchForm.cost_per_unit),
-
-      expiry_date: editBatchForm.expiry_date
-        ? new Date(editBatchForm.expiry_date).toISOString()
+      qty: Number(editBatchForm.qty),
+      costPerUnit: Number(editBatchForm.costPerUnit) || 0,
+      expireAt: editBatchForm.expireAt
+        ? new Date(editBatchForm.expireAt).toISOString()
         : null,
-
       status: editBatchForm.status,
     };
 
-    if (updateBatch) {
-      updateBatch(
+    try {
+      await updateBatch(
         editingBatchContext.itemId,
-        editingBatchContext.batchNumber,
+        editingBatchContext.batchId,
         updatedPayload,
       );
-    } else {
-      // Fallback alert if store method isn't connected yet
-
-      alert(
-        "Connect your updateBatch frontend store action to save changes permanently.",
-      );
+      setEditingBatchContext(null);
+    } catch (err) {
+      alert("Failed to update batch");
     }
-
-    setEditingBatchContext(null);
   };
 
-  const selectedItemForBatch = inventory.find(
-    (item) => item._id === activeBatchModalItemId,
-  );
+  // Consume handler capturing response and parsing consumed batch array
+ const handleConsumeInventory = async (e) => {
+  e.preventDefault();
 
-  const selectedItemForEdit = inventory.find(
-    (item) => item._id === editingBatchContext?.itemId,
-  );
+  const amountToDeduct = Number(consumeModal.qty);
+
+  if (isNaN(amountToDeduct) || amountToDeduct <= 0) {
+    return alert("Please enter a valid amount greater than 0.");
+  }
+
+  try {
+    const response = await consumeInventory(
+      consumeModal.inventory_id,
+      amountToDeduct,
+    );
+
+    // ADD THIS
+    console.log("Consume response:", response);
+
+    setConsumeResponseData(response);
+
+    setTimeout(() => {
+      setConsumeResponseData(null);
+      setConsumeModal({
+        isOpen: false,
+        inventory_id: null,
+        qty: "",
+      });
+    }, 3000);
+  } catch (err) {
+    alert(err.message || "Failed to consume inventory quantity");
+  }
+};
 
   return (
-    <div className="p-6 max-w-7xl w-full mx-auto font-sans antialiased text-slate-800 relative h-screen">
-      {/* Page Header */}
-
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-5 mb-6 border-b border-slate-200">
+    <div className="p-6 max-w-7xl w-full mx-auto font-sans antialiased text-slate-800 relative flex-1 overflow-y-auto min-h-0 pb-8">
+      {/* HEADER SECTION */}
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
         <div>
-          <h1 className="text-xl font-bold text-slate-950 tracking-tight">
-            Inventory Dashboard
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">
+            Inventory & Batch Ledger
           </h1>
-
-          <p className="text-xs text-slate-500 mt-0.5">
-            Track multi-layered batch operations, shelf-life indicators, and
-            valuations.
+          <p className="text-xs text-slate-500 mt-1">
+            Track raw ingredients, active batches, and reorder levels.
           </p>
         </div>
 
-        <div>
-          <button
-            onClick={() => setIsNewItemModalOpen(true)}
-            className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold transition-all shadow-xs"
-          >
-            + Create New Item
-          </button>
-        </div>
+        <button
+          onClick={() => setIsNewItemModalOpen(true)}
+          className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white font-semibold rounded-xl text-xs transition shadow-sm cursor-pointer"
+        >
+          + Add New Product
+        </button>
       </div>
 
-      {/* Filter Tabs */}
-
-      <div className="flex flex-wrap gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200/60 mb-6 max-w-max">
-        {categories.map((cat) => (
+      {/* FILTER TABS */}
+      <div className="flex items-center gap-2 overflow-x-auto pb-3 mb-6 scrollbar-none border-b border-slate-200/60">
+        <span className="text-xs font-bold text-slate-400 uppercase tracking-wider mr-2">
+          Category:
+        </span>
+        {filterCategories.map((cat) => (
           <button
             key={cat}
             onClick={() => setFilterCategory(cat)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold capitalize transition-all ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium capitalize whitespace-nowrap transition-all cursor-pointer ${
               filterCategory === cat
-                ? "bg-white text-blue-600 shadow-xs border border-slate-200/40"
-                : "text-slate-500 hover:text-slate-900"
+                ? "bg-slate-900 text-white font-semibold shadow-xs"
+                : "bg-slate-100 text-slate-600 hover:bg-slate-200"
             }`}
           >
-            {cat === "all" ? "View All" : cat}
+            {cat}
           </button>
         ))}
       </div>
 
-      {/* MODAL 1: NEW INVENTORY ITEM */}
+      {/* INVENTORY ITEM CARDS LIST */}
+      {filteredInventory.length === 0 ? (
+        <div className="text-center py-12 bg-slate-50 border border-dashed border-slate-200 rounded-2xl">
+          <p className="text-sm text-slate-500 font-medium">
+            No inventory items found.
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          {filteredInventory.map((item) => {
+            const calculatedTotalQty = (item.batches || []).reduce((acc, b) => {
+              return b.status === "Active" ? acc + (b.qty || 0) : acc;
+            }, 0);
 
-      {isNewItemModalOpen && (
+            const displayQty = item.total_quantity ?? calculatedTotalQty;
+            const reorderLevel = item.reorder_level ?? 10;
+            const isLowStock = displayQty <= reorderLevel;
+
+            return (
+              <div
+                key={item._id}
+                className="bg-white border border-slate-200/80 rounded-2xl shadow-sm hover:shadow-md transition-all flex flex-col justify-between max-h-[500px] overflow-hidden"
+              >
+                <div className="p-5 overflow-y-auto flex-1">
+                  <div className="flex justify-between items-start mb-3">
+                    <div>
+                      <span className="text-[10px] font-bold tracking-wider text-slate-400 uppercase">
+                        ID: {item._id.slice(-6)}
+                      </span>
+                      <h2 className="text-base font-bold text-slate-900 leading-tight">
+                        {item.item_name}
+                      </h2>
+                    </div>
+
+                    <span
+                      className={`px-2.5 py-1 rounded-full text-[10px] font-bold tracking-tight capitalize ${
+                        isLowStock
+                          ? "bg-amber-100 text-amber-800 border border-amber-200"
+                          : "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                      }`}
+                    >
+                      {isLowStock ? "Low Stock" : "In Stock"}
+                    </span>
+                  </div>
+
+                  <div className="flex items-baseline gap-2 mb-4">
+                    <span className="text-2xl font-extrabold text-slate-900">
+                      {displayQty}
+                    </span>
+                    <span className="text-xs font-medium text-slate-500">
+                      {item.unit}
+                    </span>
+                  </div>
+
+                  {/* BATCHES TABLE */}
+                  <div className="mt-4 overflow-x-auto rounded-xl border border-slate-200/80 bg-white shadow-2xs">
+                    {item.batches && item.batches.length > 0 ? (
+                      <table className="w-full text-left text-xs text-slate-700">
+                        <thead className="bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-400 border-b border-slate-200/80 sticky top-0 z-10">
+                          <tr>
+                            <th scope="col" className="px-3 py-2">
+                              Supplier
+                            </th>
+                            <th scope="col" className="px-3 py-2">
+                              Qty
+                            </th>
+                            <th scope="col" className="px-3 py-2">
+                              Cost/Unit
+                            </th>
+                            <th scope="col" className="px-3 py-2">
+                              Expiry
+                            </th>
+                            <th scope="col" className="px-3 py-2">
+                              Status
+                            </th>
+                            <th scope="col" className="px-3 py-2 text-right">
+                              Actions
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {item.batches.map((batch) => {
+                            let statusStyle =
+                              "bg-slate-100 text-slate-600 border-slate-200";
+                            if (batch.status === "Expired") {
+                              statusStyle =
+                                "bg-rose-50 text-rose-700 border-rose-200/80";
+                            } else if (batch.status === "Near Expiry") {
+                              statusStyle =
+                                "bg-amber-50 text-amber-700 border-amber-200/80";
+                            } else if (batch.status === "Active") {
+                              statusStyle =
+                                "bg-emerald-50 text-emerald-700 border-emerald-200/80";
+                            } else if (batch.status === "Depleted") {
+                              statusStyle =
+                                "bg-slate-100 text-slate-400 border-slate-200";
+                            }
+
+                            return (
+                              <tr
+                                key={batch._id}
+                                className="hover:bg-slate-50/80 transition-colors"
+                              >
+                                <td
+                                  className="px-3 py-2.5 font-semibold text-slate-800 max-w-[120px] truncate"
+                                  title={batch.supplier?.company_name || "N/A"}
+                                >
+                                  {batch.supplier?.company_name || "N/A"}
+                                </td>
+                                <td className="px-3 py-2.5 font-medium whitespace-nowrap">
+                                  {batch.qty} {item.unit}
+                                </td>
+                                <td className="px-3 py-2.5 whitespace-nowrap text-slate-600">
+                                  ${batch.costPerUnit ?? 0}
+                                </td>
+                                <td className="px-3 py-2.5 whitespace-nowrap text-slate-500 text-[11px]">
+                                  {formatDateShort(batch.expireAt)}
+                                </td>
+                                <td className="px-3 py-2.5 whitespace-nowrap">
+                                  <span
+                                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold border capitalize ${statusStyle}`}
+                                  >
+                                    {batch.status || "Active"}
+                                  </span>
+                                </td>
+                                <td className="px-3 py-2.5 whitespace-nowrap text-right">
+                                  <button
+                                    onClick={() =>
+                                      startEditingBatch(item._id, batch)
+                                    }
+                                    className="px-2 py-1 text-[10px] bg-slate-100 text-slate-700 rounded-md font-bold hover:bg-slate-200 cursor-pointer transition-colors"
+                                  >
+                                    Edit
+                                  </button>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    ) : (
+                      <p className="text-xs text-slate-400 italic py-3 text-center">
+                        No active batches recorded.
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                {/* CARD FOOTER ACTIONS */}
+                <div className="p-3 bg-slate-50/60 border-t border-slate-100 flex justify-end shrink-0 gap-2">
+                  <button
+                    onClick={() => {
+                      setConsumeResponseData(null);
+                      setConsumeModal({
+                        isOpen: true,
+                        inventory_id: item._id,
+                        qty: "",
+                      });
+                    }}
+                    className="px-3 py-1.5 bg-amber-50 text-amber-700 hover:bg-amber-100 rounded-lg text-xs font-bold transition cursor-pointer"
+                  >
+                    Consume Stock
+                  </button>
+                  <button
+                    onClick={() => setActiveBatchModalItemId(item._id)}
+                    className="px-3 py-1.5 bg-blue-50 text-blue-600 hover:bg-blue-100 rounded-lg text-xs font-bold transition cursor-pointer"
+                  >
+                    + Add Batch
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* MODAL: CONSUME STOCK WITH RESPONSE ARRAY BREAKDOWN */}
+      {/* MODAL: CONSUME STOCK WITH ARRAY RESPONSE */}
+      {consumeModal.isOpen && selectedItemForConsume && (
         <div className="fixed inset-0 bg-slate-950/40 backdrop-blur-xs flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 max-w-md w-full shadow-xl overflow-hidden">
+          <div className="bg-white rounded-2xl border border-slate-200 max-w-sm w-full shadow-xl overflow-hidden">
             <div className="p-5 border-b border-slate-100 flex justify-between items-center">
-              <h3 className="font-bold text-slate-950 text-sm tracking-tight">
-                New Inventory Registration
-              </h3>
+              <div>
+                <h3 className="font-bold text-slate-950 text-sm tracking-tight">
+                  Consume Inventory
+                </h3>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  Item: {selectedItemForConsume.item_name}
+                </p>
+              </div>
 
               <button
+                onClick={() => {
+                  setConsumeResponseData(null);
+                  setConsumeModal({
+                    isOpen: false,
+                    inventory_id: null,
+                    qty: "",
+                  });
+                }}
+                className="text-slate-400 hover:text-slate-600 text-base cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleConsumeInventory} className="p-5 space-y-4">
+              {/* SUCCESS RESPONSE ALERT WITH CONSUMED BATCH ARRAY */}
+              {consumeResponseData && (
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 space-y-3">
+                  {/* Header */}
+                  <div className="flex items-start justify-between border-b border-emerald-200 pb-2">
+                    <div>
+                      <h4 className="text-sm font-bold text-emerald-800">
+                        Consume Successful
+                      </h4>
+
+                      <p className="text-xs text-slate-600">
+                        {consumeResponseData.inventory}
+                      </p>
+                    </div>
+
+                    <span className="rounded-full bg-emerald-100 px-2 py-1 text-[11px] font-semibold text-emerald-700">
+                      Remaining: {consumeResponseData.remaining_stock}{" "}
+                      {selectedItemForConsume.unit}
+                    </span>
+                  </div>
+
+                  {/* Consumed Batches */}
+                  <div>
+                    <p className="mb-2 text-xs font-semibold text-slate-700">
+                      Consumed From Batch(es)
+                    </p>
+
+                    <div className="space-y-2">
+                      {consumeResponseData.consumed.map((batch) => (
+                        <div
+                          key={batch.batch_id}
+                          className="rounded-lg border border-slate-200 bg-white p-3"
+                        >
+                          <p className="text-xs font-semibold text-slate-800">
+                            Batch ID:
+                            <span className="ml-1 font-mono text-blue-600">
+                              {batch.batch_id}
+                            </span>
+                          </p>
+
+                          <p className="mt-1 text-xs text-slate-600">
+                            Consumed Quantity:
+                            <span className="ml-1 font-semibold text-amber-600">
+                              {batch.consumed_quantity}{" "}
+                              {selectedItemForConsume.unit}
+                            </span>
+                          </p>
+
+                          <p className="mt-1 text-xs text-slate-600">
+                            Expire Date:
+                            <span className="ml-1">
+                              {batch.batch_expire
+                                ? new Date(
+                                    batch.batch_expire,
+                                  ).toLocaleDateString()
+                                : "Non-perishable"}
+                            </span>
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                  Quantity to Consume ({selectedItemForConsume.unit}) *
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  placeholder="e.g. 40"
+                  value={consumeModal.qty}
+                  disabled={Boolean(consumeResponseData)}
+                  onChange={(e) =>
+                    setConsumeModal({ ...consumeModal, qty: e.target.value })
+                  }
+                  className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium disabled:opacity-50"
+                  required
+                />
+              </div>
+
+              <div className="flex gap-2 pt-2">
+                <button
+                  type="button"
+                  disabled={Boolean(consumeResponseData)}
+                  onClick={() => {
+                    setConsumeResponseData(null);
+                    setConsumeModal({
+                      isOpen: false,
+                      inventory_id: null,
+                      qty: "",
+                    });
+                  }}
+                  className="flex-1 py-2 bg-slate-100 text-slate-700 rounded-xl text-xs font-bold cursor-pointer hover:bg-slate-200 transition disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={Boolean(consumeResponseData)}
+                  className="flex-1 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold cursor-pointer transition disabled:opacity-50"
+                >
+                  Confirm Consume
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 1: CREATE NEW PRODUCT */}
+      {isNewItemModalOpen && (
+        <div className="fixed inset-0 bg-slate-950/40 backdrop-blur-xs flex items-center justify-center z-50 p-4">
+          <div className="bg-white rounded-2xl border border-slate-200 max-w-sm w-full shadow-xl overflow-hidden">
+            <div className="p-5 border-b border-slate-100 flex justify-between items-center">
+              <h3 className="font-bold text-slate-950 text-sm tracking-tight">
+                Register New Item
+              </h3>
+              <button
                 onClick={() => setIsNewItemModalOpen(false)}
-                className="text-slate-400 hover:text-slate-600 text-base"
+                className="text-slate-400 hover:text-slate-600 text-base cursor-pointer"
               >
                 ✕
               </button>
             </div>
 
             <form onSubmit={handleCreateItem} className="p-5 space-y-4">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                    SKU / Code *
-                  </label>
-
-                  <input
-                    type="text"
-                    placeholder="e.g. ITEM-001"
-                    value={newItemForm.sku}
-                    onChange={(e) =>
-                      setNewItemForm({ ...newItemForm, sku: e.target.value })
-                    }
-                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs"
-                    required
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                    Category *
-                  </label>
-
-                  <input
-                    type="text"
-                    placeholder="e.g. Gadgets"
-                    value={newItemForm.category}
-                    onChange={(e) =>
-                      setNewItemForm({
-                        ...newItemForm,
-                        category: e.target.value,
-                      })
-                    }
-                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs"
-                    required
-                  />
-                </div>
-              </div>
-
               <div>
                 <label className="block text-[11px] font-bold text-slate-600 mb-1">
                   Item Name *
                 </label>
-
                 <input
                   type="text"
-                  placeholder="e.g. Wireless Mouse"
+                  placeholder="e.g. Coffee Beans"
                   value={newItemForm.item_name}
                   onChange={(e) =>
                     setNewItemForm({
@@ -336,55 +624,79 @@ function Inventory() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                    Unit Type
+                    Category *
                   </label>
-
-                  <input
-                    type="text"
-                    placeholder="pcs"
-                    value={newItemForm.unit}
+                  <select
+                    value={newItemForm.category}
                     onChange={(e) =>
-                      setNewItemForm({ ...newItemForm, unit: e.target.value })
+                      setNewItemForm({
+                        ...newItemForm,
+                        category: e.target.value,
+                      })
                     }
-                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs"
+                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium focus:bg-white"
                     required
-                  />
+                  >
+                    {CATEGORIES.map((cat) => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </select>
                 </div>
 
                 <div>
                   <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                    Min Alert Qty
+                    Unit *
                   </label>
-
-                  <input
-                    type="number"
-                    value={newItemForm.min_stock_alert}
+                  <select
+                    value={newItemForm.unit}
                     onChange={(e) =>
-                      setNewItemForm({
-                        ...newItemForm,
-                        min_stock_alert: e.target.value,
-                      })
+                      setNewItemForm({ ...newItemForm, unit: e.target.value })
                     }
-                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs"
+                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium focus:bg-white"
                     required
-                  />
+                  >
+                    {UNITS.map((unit) => (
+                      <option key={unit} value={unit}>
+                        {unit}
+                      </option>
+                    ))}
+                  </select>
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                  Reorder Level *
+                </label>
+                <input
+                  type="number"
+                  value={newItemForm.reorder_level}
+                  onChange={(e) =>
+                    setNewItemForm({
+                      ...newItemForm,
+                      reorder_level: e.target.value,
+                    })
+                  }
+                  className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs"
+                  required
+                />
               </div>
 
               <div className="flex gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => setIsNewItemModalOpen(false)}
-                  className="flex-1 py-2 bg-slate-100 text-slate-700 rounded-xl text-xs font-bold"
+                  className="flex-1 py-2 bg-slate-100 text-slate-700 rounded-xl text-xs font-bold cursor-pointer hover:bg-slate-200 transition"
                 >
                   Cancel
                 </button>
-
                 <button
                   type="submit"
-                  className="flex-1 py-2 bg-blue-600 text-white rounded-xl text-xs font-bold"
+                  className="flex-1 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold cursor-pointer transition"
                 >
-                  Save Item
+                  Create Product
                 </button>
               </div>
             </form>
@@ -393,7 +705,6 @@ function Inventory() {
       )}
 
       {/* MODAL 2: INWARD NEW BATCH */}
-
       {activeBatchModalItemId && selectedItemForBatch && (
         <div className="fixed inset-0 bg-slate-950/40 backdrop-blur-xs flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-2xl border border-slate-200 max-w-sm w-full shadow-xl overflow-hidden">
@@ -402,112 +713,103 @@ function Inventory() {
                 <h3 className="font-bold text-slate-950 text-sm tracking-tight">
                   Inward New Batch
                 </h3>
-
                 <p className="text-[11px] text-slate-400 mt-0.5">
-                  Asset: {selectedItemForBatch.item_name}
+                  Item: {selectedItemForBatch.item_name}
                 </p>
               </div>
 
               <button
                 onClick={() => setActiveBatchModalItemId(null)}
-                className="text-slate-400 hover:text-slate-600 text-base"
+                className="text-slate-400 hover:text-slate-600 text-base cursor-pointer"
               >
                 ✕
               </button>
             </div>
 
             <form onSubmit={handleCreateBatch} className="p-5 space-y-4">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                    Lot ID *
-                  </label>
-
-                  <input
-                    type="text"
-                    placeholder="e.g. LOT-A"
-                    value={batchForm.batch_number}
-                    onChange={(e) =>
-                      setBatchForm({
-                        ...batchForm,
-                        batch_number: e.target.value,
-                      })
-                    }
-                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs"
-                    required
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                    Quantity *
-                  </label>
-
-                  <input
-                    type="number"
-                    placeholder={`In ${selectedItemForBatch.unit}`}
-                    value={batchForm.quantity}
-                    onChange={(e) =>
-                      setBatchForm({ ...batchForm, quantity: e.target.value })
-                    }
-                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs"
-                    required
-                  />
-                </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                  Supplier *
+                </label>
+                <select
+                  value={batchForm.supplier_id}
+                  onChange={(e) =>
+                    setBatchForm({ ...batchForm, supplier_id: e.target.value })
+                  }
+                  className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium focus:bg-white"
+                  required
+                >
+                  <option value="" disabled>
+                    Select a supplier
+                  </option>
+                  {suppliers.map((s) => (
+                    <option key={s._id} value={s._id}>
+                      {s.company_name}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                    Cost / Unit ($)
+                    Quantity *
                   </label>
-
                   <input
                     type="number"
-                    step="0.01"
-                    placeholder="0.00"
-                    value={batchForm.cost_per_unit}
+                    value={batchForm.qty}
                     onChange={(e) =>
-                      setBatchForm({
-                        ...batchForm,
-                        cost_per_unit: e.target.value,
-                      })
+                      setBatchForm({ ...batchForm, qty: e.target.value })
                     }
                     className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs"
+                    required
                   />
                 </div>
 
                 <div>
                   <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                    Expiration Date
+                    Cost/Unit ($)
                   </label>
-
                   <input
-                    type="date"
-                    value={batchForm.expiry_date}
+                    type="number"
+                    step="0.01"
+                    value={batchForm.costPerUnit}
                     onChange={(e) =>
                       setBatchForm({
                         ...batchForm,
-                        expiry_date: e.target.value,
+                        costPerUnit: e.target.value,
                       })
                     }
-                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-600"
+                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                  Expiration Date
+                </label>
+                <input
+                  type="date"
+                  value={batchForm.expireAt}
+                  onChange={(e) =>
+                    setBatchForm({ ...batchForm, expireAt: e.target.value })
+                  }
+                  className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs"
+                />
               </div>
 
               <div className="flex gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => setActiveBatchModalItemId(null)}
-                  className="flex-1 py-2 bg-slate-100 text-slate-700 rounded-xl text-xs font-bold"
+                  className="flex-1 py-2 bg-slate-100 text-slate-700 rounded-xl text-xs font-bold cursor-pointer hover:bg-slate-200 transition"
                 >
                   Cancel
                 </button>
-
                 <button
                   type="submit"
-                  className="flex-1 py-2 bg-blue-600 text-white rounded-xl text-xs font-bold"
+                  className="flex-1 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold cursor-pointer transition"
                 >
                   Save Batch
                 </button>
@@ -517,26 +819,17 @@ function Inventory() {
         </div>
       )}
 
-      {/* MODAL 3: EDIT EXISTING BATCH */}
-
-      {editingBatchContext && selectedItemForEdit && (
+      {/* MODAL 3: EDIT BATCH */}
+      {editingBatchContext && (
         <div className="fixed inset-0 bg-slate-950/40 backdrop-blur-xs flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-2xl border border-slate-200 max-w-sm w-full shadow-xl overflow-hidden">
             <div className="p-5 border-b border-slate-100 flex justify-between items-center">
-              <div>
-                <h3 className="font-bold text-slate-950 text-sm tracking-tight">
-                  Modify Lot Properties
-                </h3>
-
-                <p className="text-[11px] text-slate-400 mt-0.5">
-                  Lot ID: {editingBatchContext.batchNumber} (
-                  {selectedItemForEdit.item_name})
-                </p>
-              </div>
-
+              <h3 className="font-bold text-slate-950 text-sm tracking-tight">
+                Edit Batch Details
+              </h3>
               <button
                 onClick={() => setEditingBatchContext(null)}
-                className="text-slate-400 hover:text-slate-600 text-base"
+                className="text-slate-400 hover:text-slate-600 text-base cursor-pointer"
               >
                 ✕
               </button>
@@ -546,276 +839,98 @@ function Inventory() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                    Quantity
+                    Quantity *
                   </label>
-
                   <input
                     type="number"
-                    value={editBatchForm.quantity}
+                    value={editBatchForm.qty}
                     onChange={(e) =>
                       setEditBatchForm({
                         ...editBatchForm,
-                        quantity: e.target.value,
+                        qty: e.target.value,
                       })
                     }
-                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold"
+                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs"
                     required
                   />
                 </div>
 
                 <div>
                   <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                    Cost / Unit ($)
+                    Cost/Unit ($)
                   </label>
-
                   <input
                     type="number"
                     step="0.01"
-                    value={editBatchForm.cost_per_unit}
+                    value={editBatchForm.costPerUnit}
                     onChange={(e) =>
                       setEditBatchForm({
                         ...editBatchForm,
-                        cost_per_unit: e.target.value,
+                        costPerUnit: e.target.value,
                       })
                     }
-                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold"
-                    required
+                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs"
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                    Lot Status
-                  </label>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                  Expiration Date
+                </label>
+                <input
+                  type="date"
+                  value={editBatchForm.expireAt}
+                  onChange={(e) =>
+                    setEditBatchForm({
+                      ...editBatchForm,
+                      expireAt: e.target.value,
+                    })
+                  }
+                  className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs"
+                />
+              </div>
 
-                  <select
-                    value={editBatchForm.status}
-                    onChange={(e) =>
-                      setEditBatchForm({
-                        ...editBatchForm,
-                        status: e.target.value,
-                      })
-                    }
-                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium focus:bg-white"
-                  >
-                    <option value="Active">Active</option>
-
-                    <option value="Near Expiry">Near Expiry</option>
-
-                    <option value="Depleted">Depleted</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                    Expiration Date
-                  </label>
-
-                  <input
-                    type="date"
-                    value={editBatchForm.expiry_date}
-                    onChange={(e) =>
-                      setEditBatchForm({
-                        ...editBatchForm,
-                        expiry_date: e.target.value,
-                      })
-                    }
-                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-600"
-                  />
-                </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                  Status
+                </label>
+                <select
+                  value={editBatchForm.status}
+                  onChange={(e) =>
+                    setEditBatchForm({
+                      ...editBatchForm,
+                      status: e.target.value,
+                    })
+                  }
+                  className="w-full p-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium focus:bg-white"
+                >
+                  <option value="Active">Active</option>
+                  <option value="Near Expiry">Near Expiry</option>
+                  <option value="Expired">Expired</option>
+                  <option value="Depleted">Depleted</option>
+                </select>
               </div>
 
               <div className="flex gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => setEditingBatchContext(null)}
-                  className="flex-1 py-2 bg-slate-100 text-slate-700 rounded-xl text-xs font-bold"
+                  className="flex-1 py-2 bg-slate-100 text-slate-700 rounded-xl text-xs font-bold cursor-pointer hover:bg-slate-200 transition"
                 >
                   Cancel
                 </button>
-
                 <button
                   type="submit"
-                  className="flex-1 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold"
+                  className="flex-1 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold cursor-pointer transition"
                 >
-                  Update Record
+                  Update Batch
                 </button>
               </div>
             </form>
           </div>
         </div>
       )}
-
-      {/* Responsive Card Grid Container */}
-
-      {filteredInventory.length > 0 ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {filteredInventory.map((item) => {
-            const isCritical = item.total_quantity <= item.min_stock_alert;
-
-            return (
-              <div
-                key={item._id}
-                className={`bg-white rounded-2xl border transition-all shadow-xs flex flex-col justify-between overflow-hidden ${
-                  isCritical
-                    ? "border-rose-200 ring-2 ring-rose-50/50"
-                    : "border-slate-200"
-                }`}
-              >
-                {/* Card Top Header */}
-
-                <div className="p-5 border-b border-slate-100 bg-slate-50/50">
-                  <div className="flex items-center justify-between gap-2 mb-2">
-                    <span className="font-mono text-slate-400 text-[10px] font-bold bg-slate-200/60 px-2 py-0.5 rounded">
-                      {item.sku}
-                    </span>
-
-                    <span className="bg-blue-50 text-blue-700 px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wide">
-                      {item.category}
-                    </span>
-                  </div>
-
-                  <h3 className="text-base font-bold text-slate-950 line-clamp-1">
-                    {item.item_name}
-                  </h3>
-
-                  <div className="flex items-baseline justify-between mt-4">
-                    <div>
-                      <span className="text-2xl font-black text-slate-950">
-                        {item.total_quantity}
-                      </span>
-
-                      <span className="text-xs text-slate-500 font-medium ml-1">
-                        {item.unit} available
-                      </span>
-                    </div>
-
-                    {isCritical ? (
-                      <span className="text-[10px] bg-rose-100 text-rose-700 px-2 py-0.5 rounded-md font-bold uppercase tracking-wide">
-                        Low Stock
-                      </span>
-                    ) : (
-                      <span className="text-[10px] bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-md font-bold uppercase tracking-wide">
-                        Healthy
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                {/* Card Body: Batches Segment */}
-
-                <div className="p-5 flex-1 flex flex-col justify-between bg-white">
-                  <div>
-                    <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-3">
-                      Tracked Lots ({item.batches?.length || 0})
-                    </div>
-
-                    <div className="space-y-2.5 max-h-[200px] overflow-y-auto pr-1">
-                      {item.batches && item.batches.length > 0 ? (
-                        item.batches.map((batch, idx) => (
-                          <div
-                            key={idx}
-                            className="p-3 bg-slate-50 border border-slate-100 rounded-xl text-xs flex flex-col gap-1.5"
-                          >
-                            <div className="flex justify-between items-center">
-                              <span className="font-mono font-bold text-slate-700">
-                                {batch.batch_number}
-                              </span>
-
-                              <span
-                                className={`inline-block px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider ${
-                                  batch.status === "Near Expiry"
-                                    ? "bg-amber-100 text-amber-800"
-                                    : batch.quantity === 0 ||
-                                        batch.status === "Depleted"
-                                      ? "bg-slate-200 text-slate-500"
-                                      : "bg-emerald-100 text-emerald-800"
-                                }`}
-                              >
-                                {batch.status}
-                              </span>
-                            </div>
-
-                            <div className="text-[11px] text-slate-500 space-y-0.5">
-                              <div>
-                                <span className="text-slate-400">Stock:</span>{" "}
-                                <strong className="text-slate-700">
-                                  {batch.quantity} {item.unit}
-                                </strong>
-                              </div>
-
-                              <div>
-                                <span className="text-slate-400">Cost:</span>{" "}
-                                <strong className="text-slate-700">
-                                  ${batch.cost_per_unit.toFixed(2)}
-                                </strong>
-                              </div>
-
-                              <div>
-                                <span className="text-slate-400">Expires:</span>{" "}
-                                {formatDateShort(batch.expiry_date)}
-                              </div>
-                            </div>
-
-                            {/* Batch Action Controls Container */}
-
-                            <div className="mt-1 pt-1.5 border-t border-slate-200/60 flex justify-between items-center">
-                              <button
-                                onClick={() =>
-                                  startEditingBatch(item._id, batch)
-                                }
-                                className="text-[10px] text-slate-500 hover:text-blue-600 font-bold hover:underline transition-all"
-                              >
-                                Edit Properties
-                              </button>
-
-                              {batch.quantity > 0 && (
-                                <button
-                                  onClick={() =>
-                                    deductFromBatch(
-                                      item._id,
-                                      batch.batch_number,
-                                      1,
-                                    )
-                                  }
-                                  className="text-[10px] text-rose-600 hover:text-white font-bold bg-rose-50 hover:bg-rose-600 border border-rose-200 px-2 py-0.5 rounded-md transition-all"
-                                >
-                                  Deduct 1
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        ))
-                      ) : (
-                        <div className="text-xs text-slate-400 italic py-2">
-                          No individual batch lots recorded.
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="mt-4 pt-4 border-t border-slate-100">
-                    <button
-                      onClick={() => setActiveBatchModalItemId(item._id)}
-                      className="w-full text-center text-xs font-bold text-blue-600 bg-blue-50 hover:bg-blue-100 py-2 rounded-xl transition-colors"
-                    >
-                      + Inward New Batch
-                    </button>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      ) : (
-        <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center text-slate-400 italic text-sm">
-          No inventory items matched your filter parameters.
-        </div>
-      )}
     </div>
   );
 }
-
-export default Inventory;

@@ -1,51 +1,10 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import { useOrderStore } from "../stores/useOrderStore";
 
 function Sale() {
-  // Mock sales list matching a standard customer checkout/receipt schema structure
-  const [sales, setSales] = useState([
-    {
-      _id: "6a401b43a8fe9ff668c1dd10",
-      invoice_number: "INV-2026-001",
-      customer_name: "Sokha Ny",
-      payment_method: "ABA Pay",
-      total_amount: 12.5,
-      status: "paid",
-      createdAt: "2026-07-18T10:15:23.000Z",
-      updatedAt: "2026-07-18T10:15:23.000Z",
-    },
-    {
-      _id: "6a410ce6d3289f54c7baf0ea",
-      invoice_number: "INV-2026-002",
-      customer_name: "Borey Chan",
-      payment_method: "Cash",
-      total_amount: 8.75,
-      status: "paid",
-      createdAt: "2026-07-18T09:30:11.000Z",
-      updatedAt: "2026-07-18T09:45:00.000Z",
-    },
-    {
-      _id: "6a410cf0d3289f54c7baf0eb",
-      invoice_number: "INV-2026-003",
-      customer_name: "Sreyneang Kim",
-      payment_method: "ABA Pay",
-      total_amount: 24.0,
-      status: "refunded",
-      createdAt: "2026-07-18T11:02:45.000Z",
-      updatedAt: "2026-07-18T11:10:15.000Z",
-    },
-    {
-      _id: "6a410cf6d3289f54c7baf0ec",
-      invoice_number: "INV-2026-004",
-      customer_name: "Vicheka Roth",
-      payment_method: "Aceleda Swipe",
-      total_amount: 5.5,
-      status: "pending",
-      createdAt: "2026-07-17T15:22:18.000Z",
-      updatedAt: "2026-07-17T15:30:00.000Z",
-    },
-  ]);
+  const { orders, loading, error, fetchOrders, updateOrderStatus } =
+    useOrderStore();
 
-  // Unified status state tracking layout management
   const [modalState, setModalState] = useState({
     isOpen: false,
     selectedSale: null,
@@ -55,7 +14,12 @@ function Sale() {
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
 
+  useEffect(() => {
+    fetchOrders();
+  }, [fetchOrders]);
+
   const formatDate = (dateString) => {
+    if (!dateString) return "N/A";
     const date = new Date(dateString);
     return date.toLocaleDateString("en-US", {
       year: "numeric",
@@ -68,22 +32,30 @@ function Sale() {
 
   const getStatusStyles = (status) => {
     switch (status) {
-      case "paid":
+      case "Completed":
         return "bg-green-50 text-green-700 border-green-200";
-      case "pending":
+      case "Preparing":
         return "bg-amber-50 text-amber-700 border-amber-200";
-      case "refunded":
-        return "bg-slate-100 text-slate-600 border-slate-200";
+      case "Cancelled":
+        return "bg-red-50 text-red-600 border-red-200";
       default:
         return "bg-slate-50 text-slate-700 border-slate-200";
     }
+  };
+
+  const calculateTotal = (order) => {
+    if (order.total_amount !== undefined) return order.total_amount;
+    const subTotal = order.sub_total || 0;
+    const discount = order.discount || 0;
+    const tax = order.tax || 0;
+    return subTotal - discount + tax;
   };
 
   const openDetailsModal = (sale) => {
     setModalState({
       isOpen: true,
       selectedSale: sale,
-      updatedStatus: sale.status,
+      updatedStatus: sale.status || "Preparing",
     });
   };
 
@@ -95,33 +67,26 @@ function Sale() {
     });
   };
 
-  const handleUpdateStatus = (e) => {
+  const handleUpdateStatus = async (e) => {
     e.preventDefault();
     if (!modalState.selectedSale) return;
 
-    const currentTimestamp = new Date().toISOString();
-
-    setSales(
-      sales.map((item) =>
-        item._id === modalState.selectedSale._id
-          ? {
-              ...item,
-              status: modalState.updatedStatus,
-              updatedAt: currentTimestamp,
-            }
-          : item,
-      ),
+    await updateOrderStatus(
+      modalState.selectedSale._id,
+      modalState.updatedStatus,
     );
-
     closeModal();
   };
 
-  const filteredSales = sales
+  const filteredSales = orders
     .filter((sale) => {
+      const search = searchTerm.toLowerCase();
       const matchesSearch =
-        sale.invoice_number.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        sale.customer_name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        sale._id.toLowerCase().includes(searchTerm.toLowerCase());
+        (sale.invoice_number &&
+          sale.invoice_number.toLowerCase().includes(search)) ||
+        (sale.customer_name &&
+          sale.customer_name.toLowerCase().includes(search)) ||
+        (sale._id && sale._id.toLowerCase().includes(search));
 
       const matchesStatus =
         statusFilter === "all" || sale.status === statusFilter;
@@ -139,7 +104,7 @@ function Sale() {
           <div className="relative flex-1">
             <input
               type="text"
-              placeholder="Search invoice sequence, client name or index ID..."
+              placeholder="Search order sequence, client name or ID..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="w-full pl-9 pr-4 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-medium placeholder-slate-400 focus:outline-none focus:border-slate-400 focus:ring-1 focus:ring-slate-400 transition-all shadow-xs"
@@ -168,10 +133,10 @@ function Sale() {
               onChange={(e) => setStatusFilter(e.target.value)}
               className="appearance-none pl-4 pr-9 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-medium focus:outline-none focus:border-slate-400 focus:ring-1 focus:ring-slate-400 transition-all shadow-xs cursor-pointer text-slate-700"
             >
-              <option value="all">Invoice Status: All</option>
-              <option value="paid">Invoice Status: Paid</option>
-              <option value="pending">Invoice Status: Pending</option>
-              <option value="refunded">Invoice Status: Refunded</option>
+              <option value="all">Order Status: All</option>
+              <option value="Preparing">Order Status: Preparing</option>
+              <option value="Completed">Order Status: Completed</option>
+              <option value="Cancelled">Order Status: Cancelled</option>
             </select>
             <div className="absolute inset-y-0 right-0 pr-3 flex items-center pointer-events-none text-slate-400">
               <svg
@@ -199,8 +164,8 @@ function Sale() {
             <thead>
               <tr className="bg-slate-50/70 text-slate-400 font-bold border-b border-slate-100 text-[10px] uppercase tracking-wider select-none">
                 <th className="py-3.5 px-6">System ID</th>
-                <th className="py-3.5 px-6">Invoice Number</th>
-                <th className="py-3.5 px-6">Customer</th>
+                <th className="py-3.5 px-6">No</th>
+                {/* <th className="py-3.5 px-6">Customer</th> */}
                 <th className="py-3.5 px-6">Method</th>
                 <th className="py-3.5 px-6">Total Amount</th>
                 <th className="py-3.5 px-6">Billing Status</th>
@@ -209,8 +174,26 @@ function Sale() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 font-medium text-slate-600">
-              {filteredSales.length > 0 ? (
-                filteredSales.map((sale) => (
+              {loading ? (
+                <tr>
+                  <td
+                    colSpan="8"
+                    className="py-12 text-center font-medium text-slate-400 text-xs"
+                  >
+                    Loading order records...
+                  </td>
+                </tr>
+              ) : error ? (
+                <tr>
+                  <td
+                    colSpan="8"
+                    className="py-12 text-center font-medium text-red-500 text-xs"
+                  >
+                    Error: {error}
+                  </td>
+                </tr>
+              ) : filteredSales.length > 0 ? (
+                filteredSales.map((sale, index) => (
                   <tr
                     key={sale._id}
                     className="hover:bg-slate-50/40 transition-colors group"
@@ -219,22 +202,24 @@ function Sale() {
                       {sale._id}
                     </td>
                     <td className="py-4 px-6 font-bold text-slate-900">
-                      {sale.invoice_number}
+                      {index + 1}
                     </td>
-                    <td className="py-4 px-6 font-bold text-slate-700">
-                      {sale.customer_name}
-                    </td>
+                    {/* <td className="py-4 px-6 font-bold text-slate-700">
+                      {sale.customer_name || "Walk-in Customer"}
+                    </td> */}
                     <td className="py-4 px-6 text-slate-500 font-medium">
-                      {sale.payment_method}
+                      {sale.payment_method || "N/A"}
                     </td>
                     <td className="py-4 px-6 font-bold text-slate-900">
-                      ${sale.total_amount.toFixed(2)}
+                      ${calculateTotal(sale).toFixed(2)}
                     </td>
                     <td className="py-4 px-6">
                       <span
-                        className={`px-2.5 py-1 border text-[10px] uppercase tracking-wider font-bold rounded-md ${getStatusStyles(sale.status)}`}
+                        className={`px-2.5 py-1 border text-[10px] uppercase tracking-wider font-bold rounded-md ${getStatusStyles(
+                          sale.status,
+                        )}`}
                       >
-                        {sale.status}
+                        {sale.status || "Unknown"}
                       </span>
                     </td>
                     <td className="py-4 px-6 text-slate-500">
@@ -269,7 +254,7 @@ function Sale() {
                     colSpan="8"
                     className="py-12 text-center font-medium text-slate-400 text-xs"
                   >
-                    No verified ledger records found inside database indices.
+                    No verified order records found inside database indices.
                   </td>
                 </tr>
               )}
@@ -289,7 +274,7 @@ function Sale() {
           <div className="bg-white w-full max-w-md rounded-2xl border border-slate-200/80 shadow-2xl z-10 overflow-hidden transform transition-all scale-100 animate-in zoom-in-95 duration-150">
             <div className="px-6 py-4.5 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
               <h3 className="text-sm font-bold text-slate-900">
-                Update Sales Transaction Records
+                Update Order Transaction Status
               </h3>
               <button
                 onClick={closeModal}
@@ -326,7 +311,8 @@ function Sale() {
                   Invoice Serial
                 </span>
                 <span className="font-bold text-slate-900">
-                  {modalState.selectedSale.invoice_number}
+                  {modalState.selectedSale.invoice_number ||
+                    `ORD-${modalState.selectedSale._id.slice(-6)}`}
                 </span>
               </div>
               <div className="flex justify-between">
@@ -334,7 +320,7 @@ function Sale() {
                   Customer Contact
                 </span>
                 <span className="font-semibold text-slate-800">
-                  {modalState.selectedSale.customer_name}
+                  {modalState.selectedSale.customer_name || "Walk-in Customer"}
                 </span>
               </div>
               <div className="flex justify-between">
@@ -342,7 +328,7 @@ function Sale() {
                   Settled Gate
                 </span>
                 <span className="text-slate-700 font-medium">
-                  {modalState.selectedSale.payment_method}
+                  {modalState.selectedSale.payment_method || "N/A"}
                 </span>
               </div>
               <div className="flex justify-between">
@@ -350,7 +336,7 @@ function Sale() {
                   Gross Revenue
                 </span>
                 <span className="font-bold text-slate-900">
-                  ${modalState.selectedSale.total_amount.toFixed(2)}
+                  ${calculateTotal(modalState.selectedSale).toFixed(2)}
                 </span>
               </div>
             </div>
@@ -358,7 +344,7 @@ function Sale() {
             <form onSubmit={handleUpdateStatus} className="p-6 space-y-4">
               <div className="space-y-1.5">
                 <label className="block text-[10px] uppercase tracking-wider font-bold text-slate-400">
-                  Transaction Payment Status
+                  Order Status
                 </label>
                 <div className="relative">
                   <select
@@ -371,9 +357,9 @@ function Sale() {
                     }
                     className="w-full appearance-none px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-800 focus:outline-none focus:border-slate-400 focus:bg-white focus:ring-1 focus:ring-slate-400 transition-all cursor-pointer"
                   >
-                    <option value="paid">Paid</option>
-                    <option value="pending">Pending</option>
-                    <option value="refunded">Refunded</option>
+                    <option value="Preparing">Preparing</option>
+                    <option value="Completed">Completed</option>
+                    <option value="Cancelled">Cancelled</option>
                   </select>
                   <div className="absolute inset-y-0 right-0 pr-3 flex items-center pointer-events-none text-slate-400">
                     <svg

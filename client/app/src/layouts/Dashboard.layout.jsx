@@ -92,7 +92,7 @@ function Dashboard() {
       <SideBar />
 
       {/* ================= MAIN CONTENT MONITOR ================= */}
-      <div className="flex-1 flex flex-col overflow-hidden h-full">
+      <div className="flex-1 flex flex-col overflow-hidden h-full min-h-0">
         {/* TOP INTERFACE APP BAR */}
         <header className="h-16 bg-white border-b border-slate-200 px-8 flex items-center justify-between shadow-sm z-10">
           <div>

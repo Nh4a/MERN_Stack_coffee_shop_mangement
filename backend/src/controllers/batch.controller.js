@@ -36,6 +36,7 @@ const create = async (req, res) => {
       ok: true,
       message: "batch created",
       data: created_batch,
+
     });
   } catch (e) {
     console.log("message -> " + e.message);
@@ -43,7 +44,7 @@ const create = async (req, res) => {
       e.status = 400;
     }
     const status = e.status || 500;
-    return res.status(status).json({ ok: false, message: e.message });
+    return res.status(status).json({ ok: false, message: e.message, d :e.p });
   }
 };
 

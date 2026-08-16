@@ -14,6 +14,7 @@ import Product from "./pages/Product";
 import Inventory from "./pages/Inventory";
 import Supplier from "./pages/Supplier";
 import User from "./pages/User";
+import OrdersPage from "./pages/OrdersPage";
 
 const DashboardHome = () => <h2>Welcome to the Admin Dashboard</h2>;
 const ProductList = () => <h2>Product Management View</h2>;
@@ -29,6 +30,7 @@ function App() {
         {/* ================= PUBLIC ROUTES ================= */}
         <Route path="/login" element={<Login setUser={setUser} />} />
         <Route path="/pos" element={<Pos />} />
+        <Route path="/orders" element={<OrdersPage />} />
 
         <Route path="/dashboard" element={<Dashboard />}>
           <Route path="index" element={<Dashboard_Page />} />

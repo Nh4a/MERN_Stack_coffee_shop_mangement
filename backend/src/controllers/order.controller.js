@@ -8,6 +8,7 @@ const { create_order } = require("../services/order_service");
 const create = async (req, res) => {
   try {
     const data = req.body;
+    // req.body.order_items = JSON.parse(req.body.order_items) 
     const error = validator_order_payload(data);
     if (error) {
       return res.status(400).json({
@@ -28,6 +29,7 @@ const create = async (req, res) => {
       return res.status(400).json({
         ok: false,
         message: er.message,
+        data : req.body
       });
     }
 
@@ -58,13 +60,13 @@ const get_all = async (req, res) => {
 
 const update_status_by_id = async (req, res) => {
   try {
-    if (!req.params.id || isValidObjectId(req.params.id)) {
+    if (!req.params.id || !isValidObjectId(req.params.id)) {
       throw { status: 400, message: "Invalid id" };
     }
     if (!req.body.status) {
       throw { status: 400, message: "Invalid status" };
     }
-    const order = await Orders.findOne(req.params.id);
+    const order = await Orders.findOne({_id : req.params.id});
 
     if (!order) {
       throw { status: 404, message: "order not found" };

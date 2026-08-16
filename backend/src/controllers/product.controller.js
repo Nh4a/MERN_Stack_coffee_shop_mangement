@@ -6,7 +6,7 @@ const uploadToCloudinary = require("../services/cloudinary_service");
 
 const get_all = async (req, res) => {
   try {
-    const data = await Product.find();
+    const data = await Product.find().lean();
     return res.status(200).json({
       message: `you're get ${data.length} product`,
       data,
@@ -131,7 +131,7 @@ const create = async (req, res) => {
     return res.status(201).json({
       ok: true,
       message: "Create success",
-      data: product,
+      data: product.toObject(),
     });
   } catch (error) {
     if (error.name === "ValidationError") {

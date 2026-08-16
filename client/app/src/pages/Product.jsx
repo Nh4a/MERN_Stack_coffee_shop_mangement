@@ -177,6 +177,8 @@ function Product() {
     }
   };
 
+  console.log("Render:", products);
+
   // Process data display lookups locally
   const parsedGridOutput = (products || [])
     .filter(
@@ -194,6 +196,10 @@ function Product() {
       return 0;
     });
 
+  console.log("Products:", products);
+  console.log("Parsed:", parsedGridOutput);
+  console.log("Loading:", isLoading);
+  console.log("searchTerm =", searchTerm);
   return (
     <div className="p-8 max-w-7xl w-full mx-auto overflow-y-auto font-sans antialiased text-slate-800">
       {/* Upper Context Control Strip */}
@@ -388,7 +394,7 @@ function Product() {
                   {/* Category dropdown dynamically loaded directly from the database store */}
                   <div>
                     <label className="block text-[10px] uppercase tracking-wider font-bold text-slate-400 mb-1.5">
-                      Category  
+                      Category
                     </label>
                     <select
                       value={formState.category_id}
@@ -453,7 +459,7 @@ function Product() {
                   htmlFor="is_active"
                   className="text-xs font-bold text-slate-700 cursor-pointer select-none"
                 >
-                 Is Active
+                  Is Active
                 </label>
               </div>
 
@@ -523,9 +529,7 @@ function Product() {
                   type="submit"
                   className="bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs py-2 px-5 rounded-xl transition-all shadow-sm"
                 >
-                  {formState.isEditing
-                    ? "Save Change"
-                    : "Add New"}
+                  {formState.isEditing ? "Save Change" : "Add New"}
                 </button>
               </div>
             </form>

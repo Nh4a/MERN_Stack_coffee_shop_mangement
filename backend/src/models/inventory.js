@@ -11,7 +11,7 @@ const inventory_schema = new mongoose.Schema(
       type: String,
       enum: ["Raw Ingredients", "Dairy & Perishables", "Packaging"],
       required: [true, "Category is required"],
-      default: "ingredient",
+      default: "Raw Ingredients",
     },
     reorder_level: {
       type: Number,
